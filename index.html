@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Auto Forward Movement</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=IBM+Plex+Mono:wght@300;400;600&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
+<style>
+:root {
+  --amber:    #ffb830;
+  --amber-dim:#c47d00;
+  --red:      #ff4c2b;
+  --teal:     #00e5c3;
+  --purple:   #c97bff;
+  --white:    #f0ece0;
+  --dim:      #6b6050;
+  --card-bg:  rgba(255,184,48,0.05);
+  --border:   rgba(255,184,48,0.14);
+  --bg-dark:  #090704;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body { height: 100%; }
+
+body {
+  min-height: 100vh;
+  background: radial-gradient(ellipse 120% 70% at 60% 10%, #1a0e00 0%, #0d0700 40%, #060402 75%, #020201 100%);
+  font-family: 'DM Sans', sans-serif;
+  color: var(--white);
+  overflow-x: hidden;
+  cursor: default;
+}
+
+/* ── Canvas speed lines ── */
+#speedCanvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0.35;
+  z-index: 0;
+}
+
+/* ── Grain overlay ── */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+  background-size: 180px;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.55;
+}
+
+/* ── Hot glow orb ── */
+.glow-orb {
+  position: fixed;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 0;
+  filter: blur(100px);
+}
+.orb-a { width: 600px; height: 320px; background: #ff5500; opacity: 0.07; top: -80px; right: -60px; animation: orbDrift 14s ease-in-out infinite; }
+.orb-b { width: 400px; height: 400px; background: #ffb830; opacity: 0.05; bottom: 0; left: -100px; animation: orbDrift 18s ease-in-out infinite reverse; }
+@keyframes orbDrift {
+  0%,100% { transform: translate(0,0) scale(1); }
+  40%  { transform: translate(40px,-30px) scale(1.08); }
+  70%  { transform: translate(-20px,20px) scale(0.94); }
+}
+
+/* ── Container ── */
+.wrap {
+  position: relative;
+  z-index: 2;
+  max-width: 1020px;
+  margin: 0 auto;
+  padding: 56px 24px 100px;
+}
+
+/* ── Header ── */
+header {
+  margin-bottom: 64px;
+  animation: riseIn 0.9s cubic-bezier(.16,1,.3,1) both;
+}
+.header-inner {
+  display: flex;
+  align-items: flex-end;
+  gap: 32px;
+  flex-wrap: wrap;
+}
+.header-left { flex: 1; min-width: 260px; }
+.breadcrumb {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.22em;
+  color: var(--amber);
+  text-transform: uppercase;
+  margin-bottom: 12px;
+  opacity: 0.7;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.breadcrumb::before {
+  content: '';
+  display: inline-block;
+  width: 22px; height: 2px;
+  background: var(--amber);
+  opacity: 0.7;
+}
+h1 {
+  font-family: 'Orbitron', sans-serif;
+  font-size: clamp(26px, 5.5vw, 58px);
+  font-weight: 900;
+  line-height: 1.0;
+  letter-spacing: -0.01em;
+  background: linear-gradient(100deg, #fff6e0 0%, #ffb830 45%, #ff7a1a 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  text-shadow: none;
+  margin-bottom: 0;
+}
+.header-sub {
+  font-size: 14px;
+  color: var(--dim);
+  max-width: 340px;
+  line-height: 1.65;
+  margin-top: 14px;
+  font-weight: 300;
+}
+
+/* ── Speedometer widget ── */
+.speedo-wrap {
+  flex-shrink: 0;
+  animation: riseIn 0.9s 0.2s cubic-bezier(.16,1,.3,1) both;
+}
+.speedo {
+  position: relative;
+  width: 140px;
+  height: 140px;
+}
+.speedo svg { width: 100%; height: 100%; }
+.speedo-label {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: 'Orbitron', monospace;
+  font-size: 9px;
+  letter-spacing: 0.18em;
+  color: var(--amber);
+  opacity: 0.6;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.speedo-val {
+  position: absolute;
+  top: 44%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-family: 'Orbitron', monospace;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--amber);
+  text-shadow: 0 0 20px rgba(255,184,48,0.8);
+  transition: all 0.5s cubic-bezier(.16,1,.3,1);
+}
+
+/* ── Code card ── */
+.code-card {
+  background: rgba(12,8,2,0.8);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  margin-bottom: 40px;
+  box-shadow: 0 0 0 1px rgba(255,184,48,0.04), 0 12px 60px rgba(0,0,0,0.7);
+  animation: riseIn 0.7s 0.15s cubic-bezier(.16,1,.3,1) both;
+  position: relative;
+}
+.code-card::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255,184,48,0.4), transparent);
+}
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 13px 20px;
+  background: rgba(255,184,48,0.03);
+  border-bottom: 1px solid rgba(255,184,48,0.08);
+}
+.dot { width: 11px; height: 11px; border-radius: 50%; }
+.dr { background: #ff5f57; }
+.dy { background: #febc2e; }
+.dg { background: #28c840; }
+.fname {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11.5px;
+  color: var(--dim);
+  margin-left: 6px;
+  letter-spacing: 0.05em;
+}
+.fname span { color: rgba(255,184,48,0.6); }
+
+.code-body {
+  padding: 32px 32px 28px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 15px;
+  line-height: 2.0;
+}
+.code-row {
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+}
+.ln {
+  color: rgba(107,96,80,0.4);
+  font-size: 11px;
+  min-width: 22px;
+  text-align: right;
+  user-select: none;
+}
+.code-txt { flex: 1; }
+.indent1 { padding-left: 28px; }
+.indent2 { padding-left: 56px; }
+
+/* ── Tokens ── */
+.tk {
+  display: inline;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: color 0.15s, text-shadow 0.2s, background 0.15s;
+  padding: 1px 2px;
+}
+.tk:hover { filter: brightness(1.5); }
+.tk.lit {
+  outline: 1.5px solid rgba(255,184,48,0.7);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+/* Token type palette */
+.kw  { color: #ff7a1a; }          /* keyword: void */
+.fn  { color: var(--amber); }     /* function name */
+.sym { color: rgba(107,96,80,0.6); cursor: default !important; } /* braces, parens */
+.cm  { color: #3d3020; font-style: italic; cursor: default !important; }
+.ty  { color: #00e5c3; }          /* type: Vector2 */
+.cls { color: #c97bff; }          /* class: new */
+.var { color: #f0ece0; }          /* variables */
+.prop{ color: #ffdd80; }          /* .y, .velocity */
+.dot { color: #4a3f30; cursor: default !important; }
+.op  { color: #ff4c2b; }          /* = operator */
+.sc  { color: #3d3020; cursor: default !important; } /* semicolon */
+
+/* ── Layout: code + panel side by side on wide ── */
+.main-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0;
+}
+
+/* ── Progress track ── */
+.track-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 36px;
+  animation: riseIn 1s 0.3s both;
+}
+.track-bg {
+  flex: 1;
+  height: 3px;
+  background: rgba(255,184,48,0.08);
+  border-radius: 2px;
+  overflow: hidden;
+  position: relative;
+}
+.track-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #ff4c2b, #ffb830, #ffe066);
+  border-radius: 2px;
+  transition: width 0.5s cubic-bezier(.16,1,.3,1);
+  box-shadow: 0 0 8px rgba(255,184,48,0.5);
+}
+.track-txt {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10.5px;
+  color: var(--dim);
+  white-space: nowrap;
+  letter-spacing: 0.05em;
+}
+
+/* ── Explainer panel ── */
+.panel-wrap {
+  position: relative;
+  min-height: 260px;
+  animation: riseIn 0.8s 0.35s both;
+}
+.idle-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  transition: opacity 0.3s;
+}
+.idle-state.gone { opacity: 0; pointer-events: none; }
+
+.idle-arrow {
+  font-size: 32px;
+  animation: arrowPulse 1.8s ease-in-out infinite;
+}
+@keyframes arrowPulse {
+  0%,100% { transform: translateY(0) scale(1); opacity: 0.6; }
+  50%  { transform: translateY(-6px) scale(1.05); opacity: 1; }
+}
+.idle-txt {
+  font-size: 13px;
+  color: var(--dim);
+  font-family: 'IBM Plex Mono', monospace;
+  letter-spacing: 0.05em;
+}
+
+.info-card {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(255,120,30,0.07) 0%, rgba(255,184,48,0.05) 60%, rgba(0,229,195,0.04) 100%);
+  border: 1px solid rgba(255,184,48,0.2);
+  border-radius: 16px;
+  padding: 28px 30px 26px;
+  opacity: 0;
+  transform: translateY(14px) scale(0.98);
+  transition: opacity 0.38s ease, transform 0.38s cubic-bezier(.16,1,.3,1);
+  pointer-events: none;
+  box-shadow: 0 0 40px rgba(255,120,0,0.08), inset 0 1px 0 rgba(255,184,48,0.1);
+  overflow: hidden;
+}
+.info-card::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--amber), transparent);
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+.info-card.show {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+.info-card.show::before { opacity: 1; }
+.info-card.hide {
+  opacity: 0;
+  transform: translateY(10px) scale(0.98);
+  pointer-events: none;
+}
+
+.ic-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  padding: 4px 12px;
+  border-radius: 20px;
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+.badge-kw   { background: rgba(255,122,26,0.18); color: #ff7a1a; border: 1px solid rgba(255,122,26,0.3); }
+.badge-fn   { background: rgba(255,184,48,0.14); color: var(--amber); border: 1px solid rgba(255,184,48,0.28); }
+.badge-ty   { background: rgba(0,229,195,0.1);  color: var(--teal);  border: 1px solid rgba(0,229,195,0.22); }
+.badge-cls  { background: rgba(201,123,255,0.12); color: var(--purple); border: 1px solid rgba(201,123,255,0.25); }
+.badge-var  { background: rgba(240,236,224,0.08); color: #c0b898; border: 1px solid rgba(240,236,224,0.14); }
+.badge-prop { background: rgba(255,221,128,0.1);  color: #ffdd80; border: 1px solid rgba(255,221,128,0.22); }
+.badge-op   { background: rgba(255,76,43,0.12);  color: var(--red);   border: 1px solid rgba(255,76,43,0.25); }
+
+.ic-badge-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: 0.8; }
+
+.ic-name {
+  font-family: 'Orbitron', monospace;
+  font-size: 20px;
+  font-weight: 700;
+  color: #fff8ec;
+  margin-bottom: 11px;
+  letter-spacing: 0.02em;
+}
+.ic-desc {
+  font-size: 14.5px;
+  color: #9a8a70;
+  line-height: 1.75;
+  margin-bottom: 16px;
+  font-weight: 300;
+}
+.ic-code {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  background: rgba(0,0,0,0.45);
+  border: 1px solid rgba(255,184,48,0.1);
+  border-radius: 8px;
+  padding: 12px 16px;
+  color: var(--amber);
+  line-height: 1.75;
+  display: inline-block;
+  max-width: 100%;
+}
+.ic-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  font-size: 11px;
+  color: var(--dim);
+  font-family: 'IBM Plex Mono', monospace;
+}
+.hint-pip {
+  width: 5px; height: 5px; border-radius: 50%;
+  background: var(--amber);
+  animation: pip 2.2s ease-in-out infinite;
+}
+@keyframes pip { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.3;transform:scale(0.6)} }
+
+/* ── Animations ── */
+@keyframes riseIn {
+  from { opacity: 0; transform: translateY(22px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Responsive ── */
+@media(min-width: 780px) {
+  .main-grid {
+    grid-template-columns: 1.08fr 0.92fr;
+    gap: 28px;
+    align-items: start;
+  }
+  .code-section { position: sticky; top: 40px; }
+}
+</style>
+</head>
+<body>
+
+<canvas id="speedCanvas"></canvas>
+<div class="glow-orb orb-a"></div>
+<div class="glow-orb orb-b"></div>
+
+<div class="wrap">
+
+  <!-- Header -->
+  <header>
+    <div class="header-inner">
+      <div class="header-left">
+        <div class="breadcrumb">AutoScrollPlayer.cs · FixedUpdate</div>
+        <h1>AUTO<br/>FORWARD<br/>MOVEMENT</h1>
+        <p class="header-sub">Every token in this FixedUpdate method explained. Click any highlighted piece of code to explore it.</p>
+      </div>
+      <div class="speedo-wrap">
+        <div class="speedo">
+          <svg viewBox="0 0 140 140" fill="none">
+            <!-- outer ring -->
+            <circle cx="70" cy="70" r="64" stroke="rgba(255,184,48,0.1)" stroke-width="2"/>
+            <!-- tick marks -->
+            <g id="ticks"></g>
+            <!-- arc track -->
+            <circle cx="70" cy="70" r="54" stroke="rgba(255,184,48,0.06)" stroke-width="6" stroke-dasharray="254" stroke-dashoffset="0" stroke-linecap="round" transform="rotate(135 70 70)"/>
+            <!-- arc fill -->
+            <circle cx="70" cy="70" r="54" id="speedArc"
+              stroke="url(#sg)" stroke-width="6"
+              stroke-dasharray="254" stroke-dashoffset="254"
+              stroke-linecap="round"
+              transform="rotate(135 70 70)"
+              style="transition: stroke-dashoffset 0.6s cubic-bezier(.16,1,.3,1)"/>
+            <defs>
+              <linearGradient id="sg" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#ff4c2b"/>
+                <stop offset="50%" stop-color="#ffb830"/>
+                <stop offset="100%" stop-color="#ffe066"/>
+              </linearGradient>
+            </defs>
+            <!-- needle -->
+            <g id="needleG" style="transform-origin:70px 70px; transform:rotate(-135deg); transition: transform 0.6s cubic-bezier(.16,1,.3,1)">
+              <line x1="70" y1="70" x2="70" y2="24" stroke="var(--amber)" stroke-width="2" stroke-linecap="round" opacity="0.9"/>
+              <circle cx="70" cy="70" r="4" fill="var(--amber)" opacity="0.9"/>
+            </g>
+          </svg>
+          <div class="speedo-val" id="speedoVal">0</div>
+          <div class="speedo-label">tokens explored</div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main grid -->
+  <div class="main-grid">
+
+    <!-- Left: code -->
+    <div class="code-section">
+      <div class="code-card">
+        <div class="topbar">
+          <div class="dot dr"></div><div class="dot dy"></div><div class="dot dg"></div>
+          <span class="fname">AutoScrollPlayer.cs &nbsp;<span>// FixedUpdate</span></span>
+        </div>
+        <div class="code-body">
+
+          <div class="code-row">
+            <span class="ln">58</span>
+            <span class="code-txt">
+              <span class="tk kw" data-id="void">void</span>
+              <span> </span>
+              <span class="tk fn" data-id="FixedUpdate">FixedUpdate</span><span class="sym">()</span>
+            </span>
+          </div>
+
+          <div class="code-row">
+            <span class="ln">59</span>
+            <span class="code-txt"><span class="sym">{</span></span>
+          </div>
+
+          <div class="code-row">
+            <span class="ln">60</span>
+            <span class="code-txt indent1">
+              <span class="cm">/* Auto forward movement */</span>
+            </span>
+          </div>
+
+          <div class="code-row">
+            <span class="ln">61</span>
+            <span class="code-txt indent1">
+              <span class="tk var" data-id="rb">rb</span><span class="dot">.</span><span class="tk prop" data-id="velocity">velocity</span>
+              <span> </span><span class="tk op" data-id="assign">=</span><span> </span>
+              <span class="tk cls" data-id="newKw">new</span>
+              <span> </span>
+              <span class="tk ty" data-id="Vector2">Vector2</span><span class="sym">(</span><span class="tk var" data-id="moveSpeed">moveSpeed</span><span class="sym">,</span>
+              <span> </span><span class="tk var" data-id="rb2">rb</span><span class="dot">.</span><span class="tk prop" data-id="velocity2">velocity</span><span class="dot">.</span><span class="tk prop" data-id="ycomp">y</span><span class="sym">)</span><span class="sc">;</span>
+            </span>
+          </div>
+
+          <div class="code-row">
+            <span class="ln">62</span>
+            <span class="code-txt"><span class="sym">}</span></span>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Progress -->
+      <div class="track-row">
+        <div class="track-bg"><div class="track-fill" id="trackFill"></div></div>
+        <span class="track-txt" id="trackTxt">0 / 9 tokens</span>
+      </div>
+    </div>
+
+    <!-- Right: explainer -->
+    <div class="panel-wrap" id="panelWrap">
+      <div class="idle-state" id="idleState">
+        <div class="idle-arrow">👆</div>
+        <span class="idle-txt">// click a token to decode it</span>
+      </div>
+      <div class="info-card" id="infoCard"></div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+/* ══════════════════════════════════════════
+   Speed-line canvas background
+══════════════════════════════════════════ */
+const canvas = document.getElementById('speedCanvas');
+const ctx = canvas.getContext('2d');
+let lines = [];
+
+function resize() {
+  canvas.width  = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+function spawnLine() {
+  const y = Math.random() * canvas.height;
+  const len = 60 + Math.random() * 260;
+  const speed = 4 + Math.random() * 10;
+  const opacity = 0.04 + Math.random() * 0.18;
+  const hue = 28 + Math.random() * 20;
+  lines.push({ x: -len, y, len, speed, opacity, hue });
+}
+for (let i = 0; i < 28; i++) {
+  spawnLine();
+  lines[i].x = Math.random() * canvas.width;
+}
+
+function drawLines() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  for (let l of lines) {
+    const grad = ctx.createLinearGradient(l.x, l.y, l.x + l.len, l.y);
+    grad.addColorStop(0, `hsla(${l.hue},100%,60%,0)`);
+    grad.addColorStop(0.7, `hsla(${l.hue},100%,65%,${l.opacity})`);
+    grad.addColorStop(1, `hsla(${l.hue},100%,60%,0)`);
+    ctx.beginPath();
+    ctx.moveTo(l.x, l.y);
+    ctx.lineTo(l.x + l.len, l.y);
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 0.8 + Math.random() * 0.6;
+    ctx.stroke();
+    l.x += l.speed;
+    if (l.x > canvas.width + l.len) {
+      l.x = -l.len;
+      l.y = Math.random() * canvas.height;
+      l.len = 60 + Math.random() * 260;
+      l.speed = 4 + Math.random() * 10;
+      l.opacity = 0.04 + Math.random() * 0.18;
+    }
+  }
+  requestAnimationFrame(drawLines);
+}
+drawLines();
+
+/* ══════════════════════════════════════════
+   Speedometer
+══════════════════════════════════════════ */
+const TOTAL = 9;
+const visited = new Set();
+
+function updateSpeedo() {
+  const pct = visited.size / TOTAL;
+  const arc = document.getElementById('speedArc');
+  const needle = document.getElementById('needleG');
+  const val = document.getElementById('speedoVal');
+  const arcLen = 254;
+  arc.style.strokeDashoffset = arcLen - arcLen * pct;
+  // needle sweeps from -135deg to +135deg (270deg total)
+  needle.style.transform = `rotate(${-135 + 270 * pct}deg)`;
+  val.textContent = visited.size;
+  // progress bar
+  document.getElementById('trackFill').style.width = (pct * 100) + '%';
+  document.getElementById('trackTxt').textContent = `${visited.size} / ${TOTAL} tokens`;
+}
+
+/* ══════════════════════════════════════════
+   Token data
+══════════════════════════════════════════ */
+const DATA = {
+  void: {
+    badge: 'badge-kw', label: 'Return Type',
+    name: 'void',
+    desc: 'Declares that this method returns nothing. Unity calls FixedUpdate automatically on a fixed timestep — you never invoke it yourself, and it never needs to hand a value back to the caller. void signals that contract explicitly.',
+    code: 'void MyMethod() { }\n// vs:\nint GetScore() { return score; }'
+  },
+  FixedUpdate: {
+    badge: 'badge-fn', label: 'Unity Message',
+    name: 'FixedUpdate()',
+    desc: 'A built-in Unity lifecycle method called on a fixed physics timestep (default 0.02 s, 50 times per second). Because the interval is constant and independent of rendering frame rate, all Rigidbody2D velocity and force changes must live here — never in Update().',
+    code: '// Project Settings → Time → Fixed Timestep\n// Default: 0.02s → 50 calls per second\n// Decoupled from GPU frame rate entirely'
+  },
+  rb: {
+    badge: 'badge-var', label: 'Variable',
+    name: 'rb',
+    desc: 'A cached reference to this GameObject\'s Rigidbody2D component, fetched once in Awake(). Caching avoids calling GetComponent<>() every physics tick, which would be expensive. The [RequireComponent] attribute guarantees it\'s always present.',
+    code: 'private Rigidbody2D rb;\nvoid Awake() {\n  rb = GetComponent<Rigidbody2D>();\n}'
+  },
+  velocity: {
+    badge: 'badge-prop', label: 'Property',
+    name: '.velocity',
+    desc: 'The Rigidbody2D\'s current velocity as a Vector2, measured in world units per second. Writing to it directly overrides Box2D\'s calculated velocity for that tick. Reading it (on the right side) retrieves what Box2D last computed, preserving any physics-driven vertical motion.',
+    code: '// Read:  Vector2 v = rb.velocity;\n// Write: rb.velocity = new Vector2(5f, 0f);\n// Both x and y are accessible independently'
+  },
+  assign: {
+    badge: 'badge-op', label: 'Operator',
+    name: '=',
+    desc: 'Assignment operator. It completely replaces rb.velocity with the new Vector2 constructed on the right. This is intentional — we want full control over horizontal speed every physics tick, rather than applying an additive force which can overshoot.',
+    code: 'rb.velocity = target;  // override\n// vs.\nrb.AddForce(dir * force); // accumulate'
+  },
+  newKw: {
+    badge: 'badge-cls', label: 'Keyword',
+    name: 'new',
+    desc: 'Constructs a new struct instance on the stack. Vector2 is a value type (struct), so new doesn\'t allocate on the heap — there is zero garbage generated. This makes it completely safe to call every single physics frame without triggering the GC.',
+    code: '// Vector2 is a struct — stack allocated\n// No heap allocation, no GC pressure\nnew Vector2(x, y)  // fast & lightweight'
+  },
+  Vector2: {
+    badge: 'badge-ty', label: 'Unity Struct',
+    name: 'Vector2',
+    desc: 'A two-component (x, y) value type used throughout Unity\'s 2D physics system. The first argument sets the horizontal (x) component and the second sets vertical (y). Rigidbody2D.velocity expects exactly this type.',
+    code: 'Vector2 v = new Vector2(5f, -9.8f);\nv.x // horizontal\nv.y // vertical\nv.magnitude // length of the vector'
+  },
+  moveSpeed: {
+    badge: 'badge-var', label: 'Variable',
+    name: 'moveSpeed',
+    desc: 'The float incremented each frame in Update() via the speedIncreaseRate logic. Feeding it here as the x component of velocity locks the player\'s horizontal speed to the current running value — which increases over time, steadily raising the challenge.',
+    code: '// Calculated in Update():\nmoveSpeed += speedIncreaseRate * Time.deltaTime;\n// Then applied here in FixedUpdate()'
+  },
+  rb2: {
+    badge: 'badge-var', label: 'Variable',
+    name: 'rb',
+    desc: 'The same cached Rigidbody2D reference, read on the right-hand side to access the current velocity. We read the existing velocity before overwriting it — this is the key pattern that preserves vertical physics while controlling horizontal speed.',
+    code: 'private Rigidbody2D rb; // same ref\n// Read existing → preserve .y\n// Write new    → override .x'
+  },
+  velocity2: {
+    badge: 'badge-prop', label: 'Property',
+    name: '.velocity',
+    desc: 'Read access to the Rigidbody2D\'s current velocity Vector2 this frame. We only need the .y component from it — whatever Box2D has already computed for gravity, jump force, or fall multipliers. The .x component from this read is discarded.',
+    code: 'Vector2 cur = rb.velocity;\n// cur.x → about to be replaced\n// cur.y → preserved as-is'
+  },
+  ycomp: {
+    badge: 'badge-prop', label: 'Property',
+    name: '.y',
+    desc: 'The vertical component of the current velocity. By passing rb.velocity.y unchanged as the second argument, we preserve all vertical motion calculated elsewhere — jump forces, gravity fall multipliers, and coyote-time mechanics — completely untouched.',
+    code: 'rb.velocity = new Vector2(\n  moveSpeed,    // ← our controlled x\n  rb.velocity.y // ← physics-driven y\n);'
+  }
+};
+
+/* ══════════════════════════════════════════
+   Interaction
+══════════════════════════════════════════ */
+let activeId = null;
+
+function showToken(id) {
+  const d = DATA[id];
+  if (!d) return;
+
+  visited.add(id);
+  updateSpeedo();
+
+  document.getElementById('idleState').classList.add('gone');
+
+  const card = document.getElementById('infoCard');
+  card.innerHTML = `
+    <span class="ic-badge ${d.badge}"><span class="ic-badge-dot"></span>${d.label}</span>
+    <div class="ic-name">${d.name}</div>
+    <div class="ic-desc">${d.desc}</div>
+    <div class="ic-code">${d.code.replace(/\n/g,'<br>')}</div>
+    <div class="ic-hint"><div class="hint-pip"></div>&nbsp;// tap another token to continue</div>
+  `;
+
+  if (activeId === id) { card.classList.add('show'); return; }
+  activeId = id;
+
+  card.classList.remove('show');
+  card.classList.add('hide');
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    card.classList.remove('hide');
+    card.classList.add('show');
+  }));
+
+  document.querySelectorAll('.tk').forEach(t => t.classList.remove('lit'));
+  document.querySelectorAll(`.tk[data-id="${id}"]`).forEach(t => t.classList.add('lit'));
+}
+
+document.querySelectorAll('.tk[data-id]').forEach(el =>
+  el.addEventListener('click', () => showToken(el.dataset.id))
+);
+
+/* SVG tick marks */
+const tickG = document.getElementById('ticks');
+for (let i = 0; i <= 10; i++) {
+  const angle = -135 + 27 * i;
+  const rad = angle * Math.PI / 180;
+  const cx = 70, cy = 70, r1 = 60, r2 = i % 5 === 0 ? 52 : 56;
+  const x1 = cx + r1 * Math.cos(rad), y1 = cy + r1 * Math.sin(rad);
+  const x2 = cx + r2 * Math.cos(rad), y2 = cy + r2 * Math.sin(rad);
+  const line = document.createElementNS('http://www.w3.org/2000/svg','line');
+  line.setAttribute('x1', x1); line.setAttribute('y1', y1);
+  line.setAttribute('x2', x2); line.setAttribute('y2', y2);
+  line.setAttribute('stroke', 'rgba(255,184,48,0.25)');
+  line.setAttribute('stroke-width', i % 5 === 0 ? '1.5' : '1');
+  tickG.appendChild(line);
+}
+</script>
+</body>
+</html>
